@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>織界者 WorldWeaver 作品預覽</title>
+<style>
+body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:#0b1220;color:#e2e8f0}
+.wrap{max-width:720px;margin:0 auto;padding:24px 16px 48px}
+.card{background:#131e33;border:1px solid #24365a;border-radius:18px;padding:22px;margin:14px 0}
+.cover{width:150px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;display:block;margin:0 auto 14px}
+h1{font-size:26px;text-align:center;margin:6px 0}h2{font-size:20px}
+.muted{color:#94a3b8}.tag{display:inline-block;padding:3px 10px;border-radius:999px;background:#134e4a;color:#5eead4;font-size:13px}
+.tag.r{background:#4c0519;color:#fda4af}
+.body{white-space:pre-wrap;line-height:1.9}
+a.btn{display:block;text-align:center;background:linear-gradient(135deg,#2dd4bf,#38bdf8);color:#04211d;
+font-weight:800;text-decoration:none;padding:14px;border-radius:14px;margin-top:16px}
+.center{text-align:center}
+</style></head><body><div class="wrap">
+<div class="card center"><div class="tag">織界者 WorldWeaver</div>
+<div id="head"><p class="muted">載入作品預覽中…</p></div></div>
+<div id="chapters"></div>
+<a class="btn" href="https://github.com/rohsia/worldweaver/releases">下載織界者，繼續閱讀與寫作</a>
+<p class="muted center">免費開源小說寫作程式・手機電腦同步</p>
+</div>
+<script>
+const SUPABASE_URL='https://plbubrpwyuatjfqgvajr.supabase.co';
+const ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsYnVicnB3eXVhdGpmcWd2YWpyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5MjQzMjIsImV4cCI6MjExMzUwMDMyMn0.F8_OU0SSE_IFLil-Z3V3WGnGdKPQQ_f8_4v-ccjH3Qg';
+const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function main(){
+  const q=new URLSearchParams(location.search);
+  const o=q.get('o'),n=q.get('n'),invite=q.get('invite');
+  const head=document.getElementById('head');
+  if(invite&&!o){
+    head.innerHTML='<h1>朋友邀請你加入織界者</h1><p class="muted">註冊時填邀請碼 <b>'+esc(invite)+
+      '</b>，你和朋友各得 20 顆星星。</p>';return;
+  }
+  if(!o||!n){head.innerHTML='<h1>找不到這本作品</h1><p class="muted">分享連結不完整，或作品已改為不公開。</p>';return}
+  try{
+    const r=await fetch(SUPABASE_URL+'/rest/v1/rpc/ww_public_preview',{
+      method:'POST',headers:{'apikey':ANON_KEY,'Authorization':'Bearer '+ANON_KEY,
+      'Content-Type':'application/json'},body:JSON.stringify({p_owner:o,p_novel:n})});
+    const d=await r.json();
+    if(!d){head.innerHTML='<h1>這本作品目前無法預覽</h1><p class="muted">作品可能已改為僅好友或不公開，分享連結不會公開這類作品。</p>';return}
+    document.title='《'+(d.title||'未命名')+'》・織界者預覽';
+    if(d.restricted){
+      head.innerHTML='<h1>'+esc(d.title)+'</h1><p class="muted">作者：'+esc(d.author)+'</p>'+
+        '<span class="tag r">限制級 18+</span><p class="muted">這是限制級作品，網頁預覽不顯示內容。請下載織界者並完成年齡確認後觀看。</p>';
+      return;
+    }
+    head.innerHTML=(d.cover&&String(d.cover).startsWith('data:image/')?
+        '<img class="cover" alt="" src="'+d.cover+'">':'')+
+      '<h1>'+esc(d.title)+'</h1><p class="muted">作者：'+esc(d.author)+'・共 '+(d.chapter_count||0)+' 章</p>'+
+      '<p>'+esc(d.summary||'（作者還沒寫簡介）')+'</p>'+
+      '<p class="muted">以下預覽前 '+(d.chapters||[]).length+' 章</p>';
+    document.getElementById('chapters').innerHTML=(d.chapters||[]).map(c=>
+      '<div class="card"><h2>'+esc(c.title||'章節')+'</h2><div class="body">'+esc(c.body)+'</div></div>').join('')
+      ||'<div class="card muted">作者還沒寫章節。</div>';
+  }catch(e){
+    head.innerHTML='<h1>預覽載入失敗</h1><p class="muted">請檢查網路後重新整理，或下載織界者觀看。</p>';
+  }
+}
+main();
+</script></body></html>
