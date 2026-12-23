@@ -1,4 +1,9 @@
 -- ============================================================
+-- 【修正版，可重跑】作品展示快照實際欄位是 novel_showcase.data（jsonb，
+-- 結構 {title,summary,rating,chapters:[{title,body}],entries,characters,
+-- relations,worlds}），不是 snapshot。ww_discover_works 已改為 drop 後
+-- 重建、章數由 data->'chapters' 安全計算；本檔全部冪等，之前執行到
+-- 一半失敗也可直接整份重跑。
 -- 織界者 WorldWeaver 2.4.0 改善版後端（在 Supabase SQL Editor 執行一次，可重複執行）
 -- 執行順序：先確認 GitHub Release v2.4.0 附件可下載，再執行本 SQL，
 -- 最後才把 app_config.min_version 改為 2.4.0。
@@ -124,16 +129,25 @@ create policy "notification prefs own" on public.notification_prefs
 -- 探索頁依 visibility 篩公開作品、依更新時間排序，先補索引。
 create index if not exists novel_showcase_visibility_updated_idx
   on public.novel_showcase (visibility, updated_at desc);
+-- 欄位保險：快照欄位是 data（jsonb），限制級旗標 is_restricted；
+-- 舊後端若缺欄位先補上，避免函式呼叫時才報 column does not exist。
+alter table public.novel_showcase
+  add column if not exists data jsonb not null default '{}'::jsonb;
+alter table public.novel_showcase
+  add column if not exists is_restricted boolean not null default false;
 
 -- 公開作品排行：只回 visibility='public' 的作品，附作者暱稱/頭像、
+-- 章數（由 data->'chapters' 計算，data 結構異常時回 0）、
 -- 收藏數（novel_favorites）與訂閱數（novel_subscriptions），
 -- 依（收藏+訂閱）總數、再依更新時間排序。p_limit 夾在 1~100，null 視為 50。
 -- 限制級（is_restricted）作品：只有成年用戶（is_adult_user，未填生日視同未成年）
 -- 或作品擁有者本人看得到，與既有 can_view_showcase 的年齡規則一致。
 -- 被全站封鎖者（is_app_banned）的作品不進探索頁。
 -- security definer 只回公開資料（不回 data 正文快照），grant 給 authenticated。
--- 用 plpgsql 撰寫：即使前置表/函式缺漏，create 也能成功，呼叫時才會報錯。
-create or replace function public.ww_discover_works(p_limit int default 50)
+-- 先 drop 再 create：回傳欄位有增減時 create or replace 會失敗，
+-- drop 後重建可重跑（冪等）。
+drop function if exists public.ww_discover_works(int);
+create function public.ww_discover_works(p_limit int default 50)
 returns table (
   owner_id uuid,
   novel_id text,
@@ -144,7 +158,8 @@ returns table (
   author_name text,
   author_avatar text,
   favorite_count bigint,
-  subscription_count bigint)
+  subscription_count bigint,
+  chapter_count int)
 language plpgsql stable security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
@@ -155,7 +170,9 @@ begin
     select s.owner_id, s.novel_id, s.title, s.summary,
            coalesce(s.is_restricted, false), s.updated_at,
            coalesce(pr.nickname, ''), coalesce(pr.avatar, ''),
-           coalesce(fav.cnt, 0), coalesce(sub.cnt, 0)
+           coalesce(fav.cnt, 0), coalesce(sub.cnt, 0),
+           case when jsonb_typeof(s.data->'chapters') = 'array'
+                then jsonb_array_length(s.data->'chapters') else 0 end
       from public.novel_showcase s
       left join public.profiles pr on pr.user_id = s.owner_id
       left join lateral (
